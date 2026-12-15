@@ -41,7 +41,7 @@ cyan_do_vcs() {
 
 cyan_do_hide_all_sharedlibs() {
     local files
-    files="$(find /mingw{32,64}/lib /mingw{32/i686,64/x86_64}-w64-mingw32/lib -name "*.dll.a" 2> /dev/null)"
+    files="$(find "$MINGW_PREFIX/lib" "$MINGW_PREFIX/$MINGW_CHOST/lib" -name "*.dll.a" 2> /dev/null)"
     local tomove=()
     for file in $files; do
         [[ -f ${file%*.dll.a}.a ]] && tomove+=("$file")
@@ -81,8 +81,8 @@ build_curl() {
     autoreconf -fi &&
     sed -ri "s;(^SUBDIRS = lib) src (include) scripts;\1 \2;" Makefile.in &&
 #    CPPFLAGS+=" -DNGHTTP2_STATICLIB" \
-    cyan_do_separate_confmakeinstall --with-{winssl,winidn,nghttp2} \
-        --without-{ssl,gnutls,mbedtls,libssh2,random,ca-bundle,ca-path,librtmp,brotli,debug,libpsl,zstd,nghttp2,ldap,ldap-lib} \
+    cyan_do_separate_confmakeinstall --with-{schannel,winidn,nghttp2} \
+        --without-{openssl,gnutls,mbedtls,libssh2,ca-bundle,ca-path,brotli,libpsl,zstd,nghttp2,ldap,ldap-lib} \
         --disable-{ldap,ldaps}
 }
 
