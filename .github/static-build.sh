@@ -17,7 +17,7 @@ NEON_VERSION=0.37.1
 LIBQRENCODE_VERSION=4.1.1
 LIBCDIO_VERSION=2.4.0
 LIBCDIO_PARANOIA_VERSION=10.2+2.0.2
-LAME_VERSION=4.0
+LAME_VERSION=4.1
 LIBOGG_VERSION=1.3.6
 LIBVORBIS_VERSION=1.3.7
 OPUS_VERSION=1.6.1
@@ -195,7 +195,7 @@ build_libcdio_paranoia() {
 
 build_lame() {
     cyan_do_tarball "https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz" "lame-$LAME_VERSION"
-    cyan_do_confmakeinstall --disable-{frontend,decoder,gtktest}
+    cyan_do_confmakeinstall --disable-{frontend,decoder}
 }
 
 build_libogg() {
