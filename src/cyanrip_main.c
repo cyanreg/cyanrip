@@ -506,6 +506,23 @@ static const uint8_t *cyanrip_read_frame(cyanrip_ctx *ctx)
     return data;
 }
 
+/* Paranoia only reads the disc's audio: asked for a sector in the lead-in or
+ * lead-out, it retries forever. Overreading reads those from the drive
+ * directly, NULL if it can't. */
+static const uint8_t *cyanrip_read_frame_outside(cyanrip_ctx *ctx, lsn_t lsn)
+{
+    static uint8_t frame[CDIO_CD_FRAMESIZE_RAW];
+
+    long ret = cdio_cddap_read(ctx->drive, frame, lsn, 1);
+
+    /* Most drives can't overread, so failing to is not an error */
+    char *msg = cdio_cddap_errors(ctx->drive);
+    if (msg)
+        cdio_cddap_free_messages(msg);
+
+    return ret == 1 ? frame : NULL;
+}
+
 static int search_for_offset(cyanrip_track *t, int *offset_found,
                              const uint8_t *mem, int dir,
                              int guess, int bytes)
@@ -1025,9 +1042,12 @@ repeat_ripping:;
     const ptrdiff_t offs = t->partial_frame_byte_offs;
     start_frames_read = ctx->frames_read;
 
-    cdio_paranoia_seek(ctx->paranoia, t->start_lsn, SEEK_SET);
+    /* Overreading into the lead-in reads its frames without paranoia, which
+     * can't seek there either */
+    cdio_paranoia_seek(ctx->paranoia, FFMAX(t->start_lsn, ctx->start_lsn), SEEK_SET);
 
     int start_err = ctx->total_error_count;
+    int unread_outside = 0;
 
     /* Checksum */
     cyanrip_checksum_ctx checksum_ctx;
@@ -1077,12 +1097,21 @@ repeat_ripping:;
             goto fail;
         }
 
-        /* Flush paranoia cache if overreading into lead-out - no idea why */
-        if ((t->start_lsn + i) > ctx->end_lsn)
-            cdio_paranoia_seek(ctx->paranoia, t->start_lsn + i, SEEK_SET);
-
         int bytes = CDIO_CD_FRAMESIZE_RAW;
-        const uint8_t *data = cyanrip_read_frame(ctx);
+        const uint8_t *data;
+        const lsn_t lsn = t->start_lsn + i;
+
+        /* Overreading: the lead-in and lead-out, silence where the drive
+         * can't read them */
+        if (lsn < ctx->start_lsn || lsn > ctx->end_lsn) {
+            data = cyanrip_read_frame_outside(ctx, lsn);
+            if (!data) {
+                data = silent_frame;
+                unread_outside++;
+            }
+        } else {
+            data = cyanrip_read_frame(ctx);
+        }
 
         /* Account for partial frames caused by the offset */
         if (offs > 0) {
@@ -1133,6 +1162,10 @@ repeat_ripping:;
                              t->number, i + 1, frames,
                              ctx->total_error_count - start_err);
     }
+
+    if (unread_outside)
+        cyanrip_log(ctx, 0, "\nThe drive could not overread %i frame%s, ripped as silence\n",
+                    unread_outside, unread_outside == 1 ? "" : "s");
 
     /* Fill with silence to maintain track length */
     for (int i = 0; i < frames_after_disc_end; i++) {
