@@ -54,6 +54,7 @@ rip_scenarios = [
     'pregap',
     'mixed',
     'trailing',
+    'overread',
     'discid',
     'nrg',
     'filters',

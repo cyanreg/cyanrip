@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import wave
 from pathlib import Path
 
 CRIP = sys.argv[1]
@@ -277,6 +278,33 @@ def write_toc(name, sectors, tracks):
         lines.append("    INDEX 01 %02d:%02d:%02d"
                      % (lsn // (75 * 60), lsn // 75 % 60, lsn % 75))
     (WORK / f"{name}.cue").write_text("\n".join(lines) + "\n")
+
+
+def sc_overread():
+    # Overreading with an offset reads a sector of the lead-out (positive)
+    # or the lead-in (negative), which paranoia never returns: the rip must
+    # finish, with silence where the image has no sector to read
+    write_toc("overread", 1000, [(1, "AUDIO", 0)])
+    with open(WORK / "overread.bin", "r+b") as f:
+        f.write(b"\x11" * 1000 * 2352)
+
+    for name, offset in (("overread_pos", "6"), ("overread_neg", "-6")):
+        try:
+            rip(name, "overread.cue", "-s", offset, "-O", "-o", "wav")
+        except subprocess.TimeoutExpired:
+            fail(f"{name}: the rip didn't finish")
+            continue
+        if "could not overread 1 frame" not in (WORK / f"{name}.log").read_text():
+            fail(f"{name}: the unread frame isn't reported")
+
+        with wave.open(str(WORK / f"out_{name}" / "1.wav")) as w:
+            if w.getnframes() != 1000 * 588:
+                fail(f"{name}: {w.getnframes()} samples, not {1000 * 588}")
+                continue
+            pcm = w.readframes(w.getnframes())
+        silent, audio = (pcm[-24:], pcm[:-24]) if offset == "6" else (pcm[:24], pcm[24:])
+        if silent != bytes(24) or audio != b"\x11" * len(audio):
+            fail(f"{name}: not the image's audio, with silence outside the disc")
 
 
 def check_ids(img, discid, cddb, toc, arid):
