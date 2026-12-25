@@ -1025,6 +1025,10 @@ repeat_ripping:;
     const ptrdiff_t offs = t->partial_frame_byte_offs;
     start_frames_read = ctx->frames_read;
 
+    /* Paranoia's callback has no context, so count this rip's statuses as
+     * the difference of the global counts */
+    memcpy(t->paranoia_status, paranoia_status, sizeof(paranoia_status));
+
     cdio_paranoia_seek(ctx->paranoia, t->start_lsn, SEEK_SET);
 
     int start_err = ctx->total_error_count;
@@ -1133,6 +1137,9 @@ repeat_ripping:;
                              t->number, i + 1, frames,
                              ctx->total_error_count - start_err);
     }
+
+    for (int i = 0; i <= PARANOIA_CB_FINISHED; i++)
+        t->paranoia_status[i] = paranoia_status[i] - t->paranoia_status[i];
 
     /* Fill with silence to maintain track length */
     for (int i = 0; i < frames_after_disc_end; i++) {

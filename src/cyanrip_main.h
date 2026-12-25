@@ -164,6 +164,7 @@ typedef struct cyanrip_track {
     int cd_track_number; /* Actual track on the CD, may be 0 */
     AVDictionary *meta; /* Disc's AVDictionary gets copied here */
     int total_repeats; /* How many times the track was re-ripped */
+    uint64_t paranoia_status[PARANOIA_CB_FINISHED + 1]; /* Paranoia status counts of the track's last rip */
     int index; /* Array position + 1 */
 
     int track_is_data;
