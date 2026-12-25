@@ -17,6 +17,7 @@
  */
 
 #include <stdarg.h>
+#include <inttypes.h>
 #include <time.h>
 #include <pthread.h>
 
@@ -64,6 +65,45 @@ static void print_offsets(cyanrip_ctx *ctx, cyanrip_track *t)
 
     if (t->frames_after_disc_end)
         cyanrip_log(ctx, 0, "    Appended:    %i frames of silence\n", t->frames_after_disc_end);
+}
+
+static const struct {
+    paranoia_cb_mode_t status;
+    const char *name;
+} paranoia_status_names[] = {
+    { PARANOIA_CB_READ,          "READ"          },
+    { PARANOIA_CB_VERIFY,        "VERIFY"        },
+    { PARANOIA_CB_FIXUP_EDGE,    "FIXUP_EDGE"    },
+    { PARANOIA_CB_FIXUP_ATOM,    "FIXUP_ATOM"    },
+    { PARANOIA_CB_SCRATCH,       "SCRATCH"       },
+    { PARANOIA_CB_REPAIR,        "REPAIR"        },
+    { PARANOIA_CB_SKIP,          "SKIP"          },
+    { PARANOIA_CB_DRIFT,         "DRIFT"         },
+    { PARANOIA_CB_BACKOFF,       "BACKOFF"       },
+    { PARANOIA_CB_OVERLAP,       "OVERLAP"       },
+    { PARANOIA_CB_FIXUP_DROPPED, "FIXUP_DROPPED" },
+    { PARANOIA_CB_FIXUP_DUPED,   "FIXUP_DUPED"   },
+    { PARANOIA_CB_READERR,       "READERR"       },
+    { PARANOIA_CB_CACHEERR,      "CACHEERR"      },
+    { PARANOIA_CB_WROTE,         "WROTE"         },
+    { PARANOIA_CB_FINISHED,      "FINISHED"      },
+};
+
+/* Prints the nonzero counts, returns whether there were any */
+static int print_paranoia_status(cyanrip_ctx *ctx, const uint64_t *status, int indent)
+{
+    int has_status = 0;
+    for (int i = 0; i < FF_ARRAY_ELEMS(paranoia_status_names); i++) {
+        uint64_t count = status[paranoia_status_names[i].status];
+        if (!count)
+            continue;
+        cyanrip_log(ctx, 0, "%*s%s:%*s%" PRIu64 "\n", indent, "",
+                    paranoia_status_names[i].name,
+                    (int)(strlen("FIXUP_DROPPED") - strlen(paranoia_status_names[i].name)) + 1, "",
+                    count);
+        has_status = 1;
+    }
+    return has_status;
 }
 
 void cyanrip_log_track_end(cyanrip_ctx *ctx, cyanrip_track *t)
@@ -189,6 +229,13 @@ void cyanrip_log_track_end(cyanrip_ctx *ctx, cyanrip_track *t)
                 cyanrip_log(ctx, 0, "\n");
             }
         }
+    }
+
+    /* Only ripped tracks have counts */
+    if (t->computed_crcs) {
+        cyanrip_log(ctx, 0, "\n  Paranoia status counts:\n");
+        if (!print_paranoia_status(ctx, t->paranoia_status, 4))
+            cyanrip_log(ctx, 0, "    none\n");
     }
 
     cyanrip_log(ctx, 0, "\n  Metadata:\n", length);
@@ -370,39 +417,9 @@ void cyanrip_log_finish_report(cyanrip_ctx *ctx)
         cyanrip_log(ctx, 0, "\n");
     }
 
-    int has_status = 0;
     cyanrip_log(ctx, 0, "Paranoia status counts:\n");
-
-#define PCHECK(PROP)                                                           \
-    if (paranoia_status[PARANOIA_CB_ ## PROP]) {                               \
-        const char *pstr = "  " #PROP ": ";                                  \
-        cyanrip_log(ctx, 0, "%s", pstr);                                       \
-        int padding = strlen("  FIXUP_DROPPED: ") - strlen(pstr);            \
-        for (int i = 0; i < padding; i++)                                      \
-            cyanrip_log(ctx, 0, " ");                                          \
-        cyanrip_log(ctx, 0, "%lu\n", paranoia_status[PARANOIA_CB_ ## PROP]);   \
-        has_status |= !!paranoia_status[PARANOIA_CB_ ## PROP];                 \
-    }
-
-    PCHECK(READ)
-    PCHECK(VERIFY)
-    PCHECK(FIXUP_EDGE)
-    PCHECK(FIXUP_ATOM)
-    PCHECK(SCRATCH)
-    PCHECK(REPAIR)
-    PCHECK(SKIP)
-    PCHECK(DRIFT)
-    PCHECK(BACKOFF)
-    PCHECK(OVERLAP)
-    PCHECK(FIXUP_DROPPED)
-    PCHECK(FIXUP_DUPED)
-    PCHECK(READERR)
-    PCHECK(CACHEERR)
-    PCHECK(WROTE)
-    PCHECK(FINISHED)
+    int has_status = print_paranoia_status(ctx, paranoia_status, 2);
     cyanrip_log(ctx, 0, "%s\n", has_status ? "" : "  none\n");
-
-#undef PCHECK
 
     cyanrip_log(ctx, 0, "Ripping errors: %i\n", ctx->total_error_count);
     cyanrip_log(ctx, 0, "Ripping finished at %s\n", t_s);
